@@ -148,6 +148,12 @@ enum SelfTest {
                 let r = run(e, 2, input: bass); expect(r.peak <= 1 && r.peak.isFinite, "Isolate mode \(mode) \(dir < 0 ? "left" : "right") stays clean")
             }
         }
+        do { // a song that's too loud gets turned down smoothly, not crunched (a clean sine keeps its shape)
+            let e = Engine(sampleRate: 44100)
+            let r = run(e, 2, input: { Float(sin(2 * Double.pi * 440 * Double($0) / 44100)) * 1.3 })
+            let crest = r.peak / r.lowRMS
+            expect(r.peak <= 0.99 && crest > 1.36 && crest < 1.46, "Too-loud audio is limited cleanly, no crunch (peak \(r.peak), shape \(crest), clean is 1.41)")
+        }
         do { // FX SOURCE: input off means the echo gets nothing, but the song still plays
             let e = Engine(sampleRate: 44100); e.post(Event(kind: .fxSrc, a: 0, b: 0)); e.post(Event(kind: .padOn, id: FX.hpfecho.rawValue))
             _ = run(e, 1, input: bass); expect(e.hpf.ol == 0 && e.hpf.or == 0, "FX SOURCE input off: HPF Echo hears nothing")

@@ -805,6 +805,16 @@ struct TopBar: View {
             .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 16).frame(height: 36)
             .background(Capsule().fill(CARD2)).overlay(Capsule().stroke(LINE))
             .explains("Setups save your pad choices and knob positions, so you can switch between them, e.g. one for house and one for hip-hop.", m)
+            Button { m.useLink.toggle() } label: { // Ableton Link, always in view: green = following rekordbox
+                let on = m.useLink, conn = m.useLink && m.linkPeers > 0
+                HStack(spacing: 6) {
+                    Circle().fill(conn ? OK : on ? Color.orange : FAINT).frame(width: 7, height: 7)
+                    Text("LINK").font(.system(size: 11, weight: .bold)).tracking(1.2)
+                }
+                .foregroundStyle(on ? .white : DIM).padding(.horizontal, 12).frame(height: 36)
+                .background(Capsule().fill(CARD2)).overlay(Capsule().stroke(conn ? OK.opacity(0.6) : LINE))
+            }.buttonStyle(.plain)
+            .explains(!m.useLink ? "LINK is off: ROLLBOX finds the beat by listening. Click to sync to rekordbox's beat grid with Ableton Link." : m.linkPeers > 0 ? "LINK: connected to rekordbox. Rolls follow rekordbox's beat grid exactly. Click to turn off." : "LINK is on, waiting for rekordbox. In rekordbox, click LINK at the top, then LINK on each deck you play. Click here to turn off.", m)
             Button { m.uiLocked.toggle() } label: {
                 Image(systemName: m.uiLocked ? "lock.fill" : "lock.open").font(.system(size: 13, weight: .semibold)).foregroundStyle(m.uiLocked ? m.accent : DIM)
                     .frame(width: 36, height: 36).background(Circle().fill(CARD2)).overlay(Circle().stroke(LINE))

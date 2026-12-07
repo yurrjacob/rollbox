@@ -339,6 +339,8 @@ final class Engine {
     var metro = false, metroVol: Float = 0.5, lastClickBeat: Double = -1, clickEnv: Float = 0, clickPh: Float = 0, clickFreq: Float = 1200
     var k: [Float] = [0.8, 0.5, 0.4, 0.55, 0.6, 0.5, 0.5, 0.5] // drums, pitch, echo time, feedback, fx level, space, filter, (spare)
     var vol: Float = 1
+    private var limG: Float = 1 // output limiter gain
+    private lazy var limRel: Float = 1 - exp(-1 / (0.12 * sr)) // it comes back up over about a tenth of a second
     // sounds
     var drums: [[Float]]; var drum = 1 // 0-3 drums, 4 horn, 5 laser, 6-9 your own sounds, 10-13 bank B drums
     struct Voice { var buf = 0; var p: Float = 0; var rate: Float = 1; var g: Float = 0; var live = false; var fading = false }
@@ -477,8 +479,10 @@ final class Engine {
     }
     private func hit() {
         onHit?(n); lastHitBeat = beatAt(n); record(kitBuf(drum))
-        let rate = pitchRate
-        voices[nextVoice] = Voice(buf: kitBuf(drum), p: 0, rate: rate, g: k[0], live: true); nextVoice = (nextVoice + 1) % voices.count
+        let rate = pitchRate, b = kitBuf(drum)
+        // like a drum machine: a new hit quickly fades the last one of the same drum, so fast rolls don't pile up into a loud smear
+        for v in 0..<voices.count where voices[v].live && voices[v].buf == b && voices[v].p > 0 { voices[v].fading = true }
+        voices[nextVoice] = Voice(buf: b, p: 0, rate: rate, g: k[0], live: true); nextVoice = (nextVoice + 1) % voices.count
     }
     private func startRoll(_ d: Double) {
         let bp = beatAt(n)
@@ -781,11 +785,12 @@ final class Engine {
             noiseEnv += ((nz ? 1 : 0) - noiseEnv) * nzRate
             if noiseEnv > 1e-4 { let a = noiseEnv * nzLvl; yl += noiseHp.L(Float.random(in: -1...1)) * a; yr += noiseHp.R(Float.random(in: -1...1)) * a }
             if riser > 0 { let a = riser * riser * nzLvl * 1.2; yl += riseNz.L(Float.random(in: -1...1)) * a; yr += riseNz.R(Float.random(in: -1...1)) * a }
-            // volume and a soft limit above 0.8
+            // volume, then a limiter: turns everything down smoothly when it gets too loud, instead of bending the wave (that was the crunch)
             yl *= vol; yr *= vol
-            let sl = abs(yl), sr2 = abs(yr)
-            if sl > 0.8 { yl = (yl < 0 ? -1 : 1) * (0.8 + 0.2 * tanh((sl - 0.8) / 0.2)) }
-            if sr2 > 0.8 { yr = (yr < 0 ? -1 : 1) * (0.8 + 0.2 * tanh((sr2 - 0.8) / 0.2)) }
+            let pk = max(abs(yl), abs(yr)), want: Float = pk > 0.89 ? 0.89 / pk : 1
+            limG = want < limG ? want : limG + (1 - limG) * limRel
+            yl *= limG; yr *= limG
+            yl = max(-0.99, min(0.99, yl)); yr = max(-0.99, min(0.99, yr))
             if !yl.isFinite || !yr.isFinite { yl = 0; yr = 0 }
             outL[i] = yl; outR[i] = yr
             if abs(yl) > pkOut { pkOut = abs(yl) }
