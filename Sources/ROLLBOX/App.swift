@@ -107,7 +107,7 @@ enum Target {
     static func does(_ t: Int, _ m: Model) -> String {
         switch t {
         case 0..<8: return m.padName(t)
-        case 100..<108: return m.kdefs[t - 100].name.capitalized
+        case 100..<108: return m.kdefs[m.knobAt(t - 100)].name.capitalized
         case 200: return "Sets the BPM by hand"
         default: return "Plays it and makes it the roll sound"
         }
@@ -151,6 +151,14 @@ final class Model: ObservableObject {
     // Simple = the original ROLLBOX (hold any effect, original knobs). RMX and LPD8 = the full RMX-1000 layout, two ways of showing it.
     @Published private(set) var mode: PlayMode = Model.savedMode
     var simple: Bool { mode == .simple }
+    // LPD8 mode: which job each physical knob does. knobOrder[K-position] = knob function. Simple mode keeps the fixed order.
+    @Published var knobOrder: [Int] = { let o = UserDefaults.standard.array(forKey: "knobOrder") as? [Int] ?? []; return o.sorted() == Array(0..<8) ? o : Array(0..<8) }() { didSet { UserDefaults.standard.set(knobOrder, forKey: "knobOrder") } }
+    func knobAt(_ pos: Int) -> Int { simple ? pos : knobOrder[pos] }
+    func posOf(_ fn: Int) -> Int { simple ? fn : knobOrder.firstIndex(of: fn) ?? fn }
+    func putKnob(_ fn: Int, at pos: Int) { // swap with whatever was there
+        guard let from = knobOrder.firstIndex(of: fn), from != pos else { return }
+        knobOrder.swapAt(from, pos)
+    }
     // LPD8 mode: pads 5 to 7 either latch (tap on, tap off) or only stay on while held
     @Published var holdPads: Bool = UserDefaults.standard.bool(forKey: "holdPads") { didSet { UserDefaults.standard.set(holdPads, forKey: "holdPads") } }
     static var savedMode: PlayMode { UserDefaults.standard.string(forKey: "playMode") == "Simple" || UserDefaults.standard.string(forKey: "playMode") == nil ? .simple : .lpd8 } // the old RMX mode becomes LPD8
@@ -451,7 +459,7 @@ final class Model: ObservableObject {
         switch i {
         case 4: setBuildOn(holdPads || !buildOn)
         case 5: setBreakOn(holdPads || !breakOn)
-        case 6: setIsoActive(holdPads || !isoActive)
+        case 6: setIsoActive(!isoActive) // Isolate always latches, so your hands are free for the knobs
         case 7: releaseLever(true)
         default: send(Event(kind: .padOn, id: fx(i).rawValue)); padsOn[i] = true; midi.light(note: lpdNote(i), on: true)
         }
@@ -459,7 +467,7 @@ final class Model: ObservableObject {
     func off(_ i: Int, _ src: String) {
         guard held[i].remove(src) != nil, held[i].isEmpty else { return }
         if i == 7 && !simple { releaseLever(false) }
-        if holdPads && !simple { if i == 4 { setBuildOn(false) } else if i == 5 { setBreakOn(false) } else if i == 6 { setIsoActive(false) } }
+        if holdPads && !simple { if i == 4 { setBuildOn(false) } else if i == 5 { setBreakOn(false) } }
         if i < 4 || simple { send(Event(kind: .padOff, id: fx(i).rawValue)); padsOn[i] = false; midi.light(note: lpdNote(i), on: false) }
     }
     func setBuildOn(_ on: Bool) { guard on != buildOn else { return }; send(Event(kind: on ? .padOn : .padOff, id: buildFX.rawValue)); buildOn = on; padsOn[4] = on; midi.light(note: lpdNote(4), on: on) }
@@ -591,7 +599,7 @@ final class Model: ObservableObject {
         log("\(d.label) CC \(c) = \(v)" + (t.map { " → " + Target.name($0) } ?? ""))
         if let l = learnTarget, learnMidi { bindMidi(key, l, d); return }
         guard let t else { return }
-        if (100..<108).contains(t) { setKnob(t - 100, Double(v) / 127) } else { fire(t, down: v >= 64, src: key) }
+        if (100..<108).contains(t) { setKnob(knobAt(t - 100), Double(v) / 127) } else { fire(t, down: v >= 64, src: key) }
     }
     private func bindMidi(_ key: String, _ t: Int, _ d: Device) {
         var m = midiMap.filter { !($0.value == t && $0.key.hasPrefix(d.rawValue + ":")) }; m[key] = t; midiMap = m; learnTarget = nil
@@ -1363,7 +1371,7 @@ struct PadView: View {
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in if !pressed { pressed = true; m.on(i, "mouse") } }
             .onEnded { _ in pressed = false; m.off(i, "mouse") })
-        .explains(m.simple ? "\(m.padName(i)): \(f.help)" : i == 6 ? "Isolate FX (\(ISO_MODES[m.isoMode])): \(m.holdPads ? "hold it" : "tap to switch on"), then turn K5, K6, K7 to work the low, mid and high. \(m.holdPads ? "Let go to stop." : "Tap again to switch off.")" : i == 4 || i == 5 ? "\(m.padName(i)): \(f.help) \(m.holdPads ? "Hold to play, let go to stop." : "Tap to switch on, tap again to switch off.") K1 sets how strong." : "\(m.padName(i)): \(f.help)", m)
+        .explains(m.simple ? "\(m.padName(i)): \(f.help)" : i == 6 ? "Isolate FX (\(ISO_MODES[m.isoMode])): tap to switch on, then turn the LOW, MID and HI knobs. Tap again to switch off." : i == 4 || i == 5 ? "\(m.padName(i)): \(f.help) \(m.holdPads ? "Hold to play, let go to stop." : "Tap to switch on, tap again to switch off.") K1 sets how strong." : "\(m.padName(i)): \(f.help)", m)
     }
 }
 
@@ -1375,7 +1383,7 @@ struct LPD8Card: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("LPD8").font(.system(size: 22, weight: .heavy)).tracking(2).foregroundStyle(.white)
-                    HelpDot("This is your LPD8, with what each pad and knob does in ROLLBOX. Pads 5 to 7 switch an effect on and off (or play while held, if you pick Hold in Settings). Pad 8 is the Release lever: hold it. Pads 1 to 4 are drum rolls: hold them. Click ⌄ on a pad to pick its effect.")
+                    HelpDot("This is your LPD8, with what each pad and knob does in ROLLBOX. Pads 5 to 7 switch an effect on and off (pads 5 and 6 can be set to Hold in Settings). Pad 8 is the Release lever: hold it. Pads 1 to 4 are drum rolls: hold them. Click ⌄ on a pad to pick its effect.")
                 }
                 Text("ROLLBOX map").font(.system(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(FAINT).padding(.bottom, 12)
                 side("NOTE", "Keep this lit", true, "NOTE: the normal mode. Press the NOTE button on your LPD8 so it's lit, and the pads work as shown here.")
@@ -1387,10 +1395,13 @@ struct LPD8Card: View {
                 HStack(spacing: 14) { ForEach(0..<4, id: \.self) { PadView(i: $0, height: 168) } }
             }
             VStack(spacing: 4) {
-                HStack(spacing: 6) { Text("SCENE FX · PITCH").font(.system(size: 9, weight: .bold)).tracking(1.2).foregroundStyle(FAINT); HelpDot("Top knobs. SCENE: how strong the Build Up and Break Down effects are. SUB 1: echo spacing. SUB 2: how long echoes and reverbs last. PITCH: drum pitch.").scaleEffect(0.8) }
-                HStack(spacing: 4) { ForEach(0..<4, id: \.self) { KnobView(i: $0) } }
-                HStack(spacing: 6) { Text("ISOLATE · DRUM LEVEL"); HelpDot("Bottom knobs. LOW, MID, HI work the Isolate effect (pad 7) on the bass, mids and highs: left of middle and right of middle do the two halves of the Isolate mode. X-PAD LEVEL: how loud the drums are.").scaleEffect(0.8) }.padding(.top, 34).font(.system(size: 9, weight: .bold)).tracking(1.2).foregroundStyle(FAINT)
-                HStack(spacing: 4) { ForEach(4..<8, id: \.self) { KnobView(i: $0) } }
+                HStack(spacing: 6) {
+                    Text("KNOBS").font(.system(size: 9, weight: .bold)).tracking(1.2).foregroundStyle(FAINT)
+                    HelpDot("Click a knob's name to choose what it does: the two knobs swap jobs. SCENE: how strong Build Up and Break Down are. SUB 1: echo spacing. SUB 2: how long echoes and reverbs last. PITCH: drum pitch. LOW, MID, HI: the Isolate effect (pad 7). X-PAD LEVEL: drum volume.").scaleEffect(0.8)
+                    if m.knobOrder != Array(0..<8) { Button("Reset order") { m.knobOrder = Array(0..<8) }.buttonStyle(.link).font(.system(size: 10)) }
+                }
+                HStack(spacing: 4) { ForEach(0..<4, id: \.self) { p in KnobView(i: m.knobAt(p), pos: p) } }
+                HStack(spacing: 4) { ForEach(4..<8, id: \.self) { p in KnobView(i: m.knobAt(p), pos: p) } }.padding(.top, 30)
             }.frame(width: 330)
         }
         .padding(26)
@@ -1426,6 +1437,7 @@ struct KnobsCard: View {
 struct KnobView: View {
     @EnvironmentObject var m: Model
     let i: Int
+    var pos: Int? = nil // set in the LPD8 view: the knob's place on the controller, and its name becomes a menu
     @State private var start: Double? = nil
     var body: some View {
         let v = m.knobs[i]
@@ -1442,15 +1454,22 @@ struct KnobView: View {
                 .onChanged { g in if start == nil { start = v }; m.setKnob(i, start! - g.translation.height / 180) }
                 .onEnded { _ in start = nil })
             HStack(spacing: 5) {
-                Text(m.kdefs[i].name).font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(DIM).lineLimit(1).fixedSize()
+                if let pos {
+                    Menu {
+                        ForEach(0..<8, id: \.self) { f in Button((f == i ? "✓ " : "    ") + m.kdefs[f].name) { m.putKnob(f, at: pos) } }
+                    } label: { Text(m.kdefs[i].name + " ⌄").font(.system(size: 10, weight: .semibold)).tracking(0.8) }
+                    .menuStyle(.borderlessButton).fixedSize().foregroundStyle(DIM)
+                } else {
+                    Text(m.kdefs[i].name).font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(DIM).lineLimit(1).fixedSize()
+                }
                 HelpDot(m.khelp[i]).scaleEffect(0.85)
             }
-            Text("K\(i + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(FAINT)
+            Text("K\((pos ?? i) + 1)").font(.system(size: 10, weight: .medium)).foregroundStyle(FAINT)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { m.setKnob(i, m.kdefs[i].def) }
-        .explains("K\(i + 1) \(m.kdefs[i].name.capitalized): \(m.khelp[i]) Double-click to reset.", m)
+        .explains("K\((pos ?? i) + 1) \(m.kdefs[i].name.capitalized): \(m.khelp[i]) Double-click to reset.\(pos != nil ? " Click its name to give this knob a different job." : "")", m)
     }
 }
 
@@ -1642,7 +1661,7 @@ struct SettingsPage: View {
                     }
                     note("Simple: the original ROLLBOX. LPD8: everything the RMX-1000 has, drawn as your controller.")
                     row("Effect pads") { seg(Binding(get: { m.holdPads ? 1 : 0 }, set: { m.holdPads = $0 == 1 }), ["Tap on, tap off", "Hold"]) }
-                    note("LPD8 mode, pads 5 to 7. Tap: press once for on, again for off. Hold: on only while you hold the pad.")
+                    note("LPD8 mode, pads 5 and 6. Tap: press once for on, again for off. Hold: on only while you hold the pad. Isolate (pad 7) always taps on and off.")
                 }.frame(height: 300)
                 Card("WAVEFORM", help: "The scrolling waveform at the top of Play while the test beat or a practice song plays.") {
                     row("Show") { Toggle("", isOn: $m.showWave).labelsHidden().toggleStyle(.switch) }
