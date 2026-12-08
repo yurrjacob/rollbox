@@ -821,7 +821,7 @@ struct TopBar: View {
                 HStack(spacing: 6) {
                     Circle().fill(conn ? OK : on ? Color.orange : FAINT).frame(width: 7, height: 7)
                     Text("LINK").font(.system(size: 11, weight: .bold)).tracking(1.2)
-                }
+                }.fixedSize()
                 .foregroundStyle(on ? .white : DIM).padding(.horizontal, 12).frame(height: 36)
                 .background(Capsule().fill(CARD2)).overlay(Capsule().stroke(conn ? OK.opacity(0.6) : LINE))
             }.buttonStyle(.plain)
