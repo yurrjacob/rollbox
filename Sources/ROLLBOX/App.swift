@@ -792,9 +792,9 @@ struct TopBar: View {
             HStack(spacing: 6) {
                 ForEach(Tab.allCases, id: \.self) { t in
                     Button { m.tab = t } label: {
-                        Text(t.rawValue).font(.system(size: 14, weight: .semibold))
+                        Text(t.rawValue).font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
                             .foregroundStyle(m.tab == t ? Color.white : DIM)
-                            .padding(.horizontal, 18).frame(height: 36)
+                            .padding(.horizontal, 14).frame(height: 36)
                             .background(Capsule().fill(m.tab == t ? CARD2 : Color.clear))
                             .overlay(Capsule().stroke(m.tab == t ? LINE : Color.clear))
                     }.buttonStyle(.plain)
@@ -811,9 +811,9 @@ struct TopBar: View {
                 Button("Save as new setup…") { m.saveSetupAs() }
                 if m.setups.count > 1 { Button("Delete “\(m.setupName)”") { m.deleteSetup() } }
             } label: {
-                Text("Setup: \(m.setupName)").font(.system(size: 13, weight: .semibold))
+                Text("Setup: \(m.setupName)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
             }
-            .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 16).frame(height: 36)
+            .menuStyle(.borderlessButton).frame(width: 120).padding(.horizontal, 12).frame(height: 36)
             .background(Capsule().fill(CARD2)).overlay(Capsule().stroke(LINE))
             .explains("Setups save your pad choices and knob positions, so you can switch between them, e.g. one for house and one for hip-hop.", m)
             Button { m.useLink.toggle() } label: { // Ableton Link, always in view: green = following rekordbox
