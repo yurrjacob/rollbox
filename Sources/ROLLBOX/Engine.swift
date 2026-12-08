@@ -156,15 +156,16 @@ func synthFX(_ name: Int, sr: Float) -> [Float] {
 }
 
 // bank B kit (RMX BANK button): 808 kick, rim snare, big clap, open hat. Synthesized here too.
-func synthDrumB(_ name: Int, sr: Float) -> [Float] {
+func synthDrumB(_ name: Int, sr: Float, p: Float = 1) -> [Float] {
     let len = Int(sr * [1.1, 0.25, 0.6, 0.45][name]); var o = [Float](repeating: 0, count: len)
     var bq = Biquad(); var ph: Float = 0
-    if name == 1 { bq.set(.bp, 1800, 3, sr) }; if name == 2 { bq.set(.bp, 1000, 0.9, sr) }; if name == 3 { bq.set(.hp, 6000, 0.7, sr) }
+    let f = { (hz: Float) in min(hz * p, sr * 0.45) }
+    if name == 1 { bq.set(.bp, f(1800), 3, sr) }; if name == 2 { bq.set(.bp, f(1000), 0.9, sr) }; if name == 3 { bq.set(.hp, f(6000), 0.7, sr) }
     for i in 0..<len {
         let t = Float(i) / sr, nz = Float.random(in: -1...1)
         switch name {
-        case 0: ph += TAU * (42 + 60 * exp(-t * 40)) / sr; o[i] = tanh(1.3 * sin(ph) * exp(-t * 2.6))
-        case 1: ph += TAU * 820 / sr; o[i] = sin(ph) * exp(-t * 45) * 0.7 + bq.L(nz) * exp(-t * 60)
+        case 0: ph += TAU * (42 + 60 * exp(-t * 40)) * p / sr; o[i] = tanh(1.3 * sin(ph) * exp(-t * 2.6))
+        case 1: ph += TAU * 820 * p / sr; o[i] = sin(ph) * exp(-t * 45) * 0.7 + bq.L(nz) * exp(-t * 60)
         case 2:
             var e: Float = 0
             for st: Float in [0, 0.008, 0.017, 0.026] where t >= st { e += exp(-(t - st) * 160) }
@@ -178,16 +179,26 @@ func synthDrumB(_ name: Int, sr: Float) -> [Float] {
 }
 
 // drums: synthesized here, nothing sampled
-func synthDrum(_ name: Int, sr: Float) -> [Float] {
+// The PITCH knob picks one of these: every drum made again at each semitone from -12 to +12, so pitch changes the note but not how long or fast the hit is.
+// ponytail: built once per sample rate (about 200 short sounds); finer than a semitone would need real pitch shifting.
+private var kitCache: [Float: [[Float]]] = [:]
+func pitchedKit(_ sr: Float) -> [[Float]] {
+    if let k = kitCache[sr] { return k }
+    var out: [[Float]] = []
+    for st in -12...12 { let p = pow(2, Float(st) / 12); for d in 0..<4 { out.append(synthDrum(d, sr: sr, p: p)) }; for d in 0..<4 { out.append(synthDrumB(d, sr: sr, p: p)) } }
+    kitCache[sr] = out; return out
+}
+func synthDrum(_ name: Int, sr: Float, p: Float = 1) -> [Float] {
     let secs: [Float] = [0.5, 0.35, 0.4, 0.15]
     let len = Int(sr * secs[name]); var o = [Float](repeating: 0, count: len)
     var bq = Biquad(); var ph: Float = 0
-    if name == 2 { bq.set(.bp, 1200, 1.2, sr) }; if name == 3 { bq.set(.hp, 7000, 0.8, sr) }; if name == 1 { bq.set(.hp, 1200, 0.7, sr) }
+    let f = { (hz: Float) in min(hz * p, sr * 0.45) }
+    if name == 2 { bq.set(.bp, f(1200), 1.2, sr) }; if name == 3 { bq.set(.hp, f(7000), 0.8, sr) }; if name == 1 { bq.set(.hp, f(1200), 0.7, sr) }
     for i in 0..<len {
         let t = Float(i) / sr, nz = Float.random(in: -1...1)
         switch name {
-        case 0: ph += TAU * (46 + 110 * exp(-t * 28)) / sr; o[i] = tanh(1.6 * (sin(ph) * exp(-t * 6) + nz * exp(-t * 350) * 0.25))
-        case 1: ph += TAU * 185 / sr; o[i] = sin(ph) * exp(-t * 22) * 0.55 + bq.L(nz) * exp(-t * 13) * 0.9
+        case 0: ph += TAU * (46 + 110 * exp(-t * 28)) * p / sr; o[i] = tanh(1.6 * (sin(ph) * exp(-t * 6) + nz * exp(-t * 350) * 0.25))
+        case 1: ph += TAU * 185 * p / sr; o[i] = sin(ph) * exp(-t * 22) * 0.55 + bq.L(nz) * exp(-t * 13) * 0.9
         case 2:
             var e: Float = 0
             for s: Float in [0, 0.011, 0.022] where t >= s { e += exp(-(t - s) * 190) }
@@ -343,7 +354,7 @@ final class Engine {
     private lazy var limRel: Float = 1 - exp(-1 / (0.12 * sr)) // it comes back up over about a tenth of a second
     // sounds
     var drums: [[Float]]; var drum = 1 // 0-3 drums, 4 horn, 5 laser, 6-9 your own sounds, 10-13 bank B drums
-    struct Voice { var buf = 0; var p: Float = 0; var rate: Float = 1; var g: Float = 0; var live = false; var fading = false }
+    struct Voice { var buf = 0; var p: Float = 0; var rate: Float = 1; var g: Float = 0; var live = false; var fading = false; var alt = -1 } // alt: which pitched kit sound to play
     var voices = [Voice](repeating: Voice(), count: 24), nextVoice = 0 // enough that 1/32 rolls never cut a hit short
     var held = [Bool](repeating: false, count: FX.allCases.count)
     private var holds = [Int](repeating: 0, count: FX.allCases.count) // the same effect can be on two pads: it stops when the last one is let go
@@ -381,7 +392,7 @@ final class Engine {
     func setOwn(_ k: Int, _ buf: [Float]) { os_unfair_lock_lock(lock); pendingOwn[k] = buf; os_unfair_lock_unlock(lock) }
 
     init(sampleRate: Double) {
-        sr = Float(sampleRate)
+        sr = Float(sampleRate); kit = pitchedKit(Float(sampleRate))
         drums = (0..<4).map { synthDrum($0, sr: Float(sampleRate)) } + [synthFX(4, sr: Float(sampleRate)), synthFX(5, sr: Float(sampleRate))] + Array(repeating: [Float](repeating: 0, count: 2), count: 4) + (0..<4).map { synthDrumB($0, sr: Float(sampleRate)) } // 10-13 bank B
         tape = DelayLine(Int(8 * sampleRate)); outEcho = Echo(.lpf, sr: Float(sampleRate))
         isoDL = (0..<3).map { _ in DelayLine(Int(sampleRate)) }
@@ -437,7 +448,7 @@ final class Engine {
         case .snap: snap = e.a > 0
         case .oneRoll: oneRoll = e.a > 0
         case .relAmt: relAmt = Float(clampd(e.a, 0, 1))
-        case .tapDrum: drum = e.id; let g = k[0]; voices[nextVoice] = Voice(buf: kitBuf(e.id), p: 0, rate: pitchRate, g: g, live: true); nextVoice = (nextVoice + 1) % voices.count; record(kitBuf(e.id))
+        case .tapDrum: drum = e.id; voices[nextVoice] = drumVoice(kitBuf(e.id), g: k[0]); nextVoice = (nextVoice + 1) % voices.count; record(kitBuf(e.id))
         case .xHold: xHold = e.a > 0; if !xHold && rollDepth == 0 && !buildOn { rolling = false }
         case .xMute: xMute = e.a > 0
         case .bank: bankB = e.a > 0
@@ -465,7 +476,15 @@ final class Engine {
     }
     var onHit: ((Double) -> Void)? // self-test only
     func kitBuf(_ d: Int) -> Int { bankB ? 10 + d : d }
+    let kit: [[Float]]
     var pitchRate: Float { pow(2, ((k[1] - 0.5) * 24 + pitchRise) / 12) }
+    // a drum hit at the PITCH knob's note. Built-in drums use the pitched kit (same length at any pitch); your own sounds still speed up to change pitch.
+    func drumVoice(_ buf: Int, g: Float) -> Voice {
+        let slot = buf < 4 ? buf : buf >= 10 && buf < 14 ? 4 + buf - 10 : -1
+        guard slot >= 0 else { return Voice(buf: buf, p: 0, rate: pitchRate, g: g, live: true) }
+        let st = max(-12, min(12, Int(((k[1] - 0.5) * 24).rounded())))
+        return Voice(buf: buf, p: 0, rate: pow(2, pitchRise / 12), g: g, live: true, alt: (st + 12) * 8 + slot)
+    }
     // OVERDUB: a one-bar loop of 16 steps; each hit is stored on the nearest step
     private func record(_ buf: Int) {
         guard overdubOn, buf < 4 || (10..<14).contains(buf) else { return }
@@ -479,10 +498,10 @@ final class Engine {
     }
     private func hit() {
         onHit?(n); lastHitBeat = beatAt(n); record(kitBuf(drum))
-        let rate = pitchRate, b = kitBuf(drum)
+        let b = kitBuf(drum)
         // like a drum machine: a new hit quickly fades the last one of the same drum, so fast rolls don't pile up into a loud smear
         for v in 0..<voices.count where voices[v].live && voices[v].buf == b && voices[v].p > 0 { voices[v].fading = true }
-        voices[nextVoice] = Voice(buf: b, p: 0, rate: rate, g: k[0], live: true); nextVoice = (nextVoice + 1) % voices.count
+        voices[nextVoice] = drumVoice(b, g: k[0]); nextVoice = (nextVoice + 1) % voices.count
     }
     private func startRoll(_ d: Double) {
         let bp = beatAt(n)
@@ -727,7 +746,7 @@ final class Engine {
             }
             var ds: Float = 0
             for v in 0..<voices.count where voices[v].live {
-                let b = drums[voices[v].buf], p = Int(voices[v].p)
+                let b = voices[v].alt >= 0 ? kit[voices[v].alt] : drums[voices[v].buf], p = Int(voices[v].p)
                 if p + 1 >= b.count { voices[v].live = false; continue }
                 let smp = (b[p] + (b[p + 1] - b[p]) * (voices[v].p - Float(p))) * voices[v].g
                 let isDrum = voices[v].buf < 4 || voices[v].buf >= 10

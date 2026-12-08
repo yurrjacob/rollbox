@@ -148,6 +148,12 @@ enum SelfTest {
                 let r = run(e, 2, input: bass); expect(r.peak <= 1 && r.peak.isFinite, "Isolate mode \(mode) \(dir < 0 ? "left" : "right") stays clean")
             }
         }
+        do { // PITCH changes the note, not the length of the hit
+            let sr: Float = 44100, lo = synthDrum(0, sr: sr, p: 0.5), hi = synthDrum(0, sr: sr, p: 2)
+            expect(lo.count == hi.count && lo.count == synthDrum(0, sr: sr).count, "PITCH keeps every drum hit the same length")
+            let e = Engine(sampleRate: 44100); e.post(Event(kind: .knob, id: 1, a: 1)); _ = run(e, 0.05)
+            let v = e.drumVoice(0, g: 1); expect(v.rate == 1 && v.alt == 24 * 8, "PITCH +12 plays the higher kick at normal speed")
+        }
         do { // a song that's too loud gets turned down smoothly, not crunched (a clean sine keeps its shape)
             let e = Engine(sampleRate: 44100)
             let r = run(e, 2, input: { Float(sin(2 * Double.pi * 440 * Double($0) / 44100)) * 1.3 })
