@@ -151,6 +151,8 @@ final class Model: ObservableObject {
     // Simple = the original ROLLBOX (hold any effect, original knobs). RMX and LPD8 = the full RMX-1000 layout, two ways of showing it.
     @Published private(set) var mode: PlayMode = Model.savedMode
     var simple: Bool { mode == .simple }
+    // LPD8 mode: pads 5 to 7 either latch (tap on, tap off) or only stay on while held
+    @Published var holdPads: Bool = UserDefaults.standard.bool(forKey: "holdPads") { didSet { UserDefaults.standard.set(holdPads, forKey: "holdPads") } }
     static var savedMode: PlayMode { UserDefaults.standard.string(forKey: "playMode") == "Simple" || UserDefaults.standard.string(forKey: "playMode") == nil ? .simple : .lpd8 } // the old RMX mode becomes LPD8
     var kdefs: [KnobDef] { simple ? SIMPLE_KNOBS : KNOBS }
     var khelp: [String] { simple ? SIMPLE_KNOB_HELP : KNOB_HELP }
@@ -447,9 +449,9 @@ final class Model: ObservableObject {
         guard first else { return }
         if simple && i >= 4 { send(Event(kind: .padOn, id: fx(i).rawValue)); padsOn[i] = true; midi.light(note: lpdNote(i), on: true); return }
         switch i {
-        case 4: setBuildOn(!buildOn)
-        case 5: setBreakOn(!breakOn)
-        case 6: setIsoActive(!isoActive)
+        case 4: setBuildOn(holdPads || !buildOn)
+        case 5: setBreakOn(holdPads || !breakOn)
+        case 6: setIsoActive(holdPads || !isoActive)
         case 7: releaseLever(true)
         default: send(Event(kind: .padOn, id: fx(i).rawValue)); padsOn[i] = true; midi.light(note: lpdNote(i), on: true)
         }
@@ -457,6 +459,7 @@ final class Model: ObservableObject {
     func off(_ i: Int, _ src: String) {
         guard held[i].remove(src) != nil, held[i].isEmpty else { return }
         if i == 7 && !simple { releaseLever(false) }
+        if holdPads && !simple { if i == 4 { setBuildOn(false) } else if i == 5 { setBreakOn(false) } else if i == 6 { setIsoActive(false) } }
         if i < 4 || simple { send(Event(kind: .padOff, id: fx(i).rawValue)); padsOn[i] = false; midi.light(note: lpdNote(i), on: false) }
     }
     func setBuildOn(_ on: Bool) { guard on != buildOn else { return }; send(Event(kind: on ? .padOn : .padOff, id: buildFX.rawValue)); buildOn = on; padsOn[4] = on; midi.light(note: lpdNote(4), on: on) }
@@ -1360,7 +1363,7 @@ struct PadView: View {
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in if !pressed { pressed = true; m.on(i, "mouse") } }
             .onEnded { _ in pressed = false; m.off(i, "mouse") })
-        .explains(m.simple ? "\(m.padName(i)): \(f.help)" : i == 6 ? "Isolate FX (\(ISO_MODES[m.isoMode])): tap to switch on, then turn K5, K6, K7 to work the low, mid and high. Tap again to switch off." : i == 4 || i == 5 ? "\(m.padName(i)): \(f.help) Tap to switch on, tap again to switch off. K1 sets how strong." : "\(m.padName(i)): \(f.help)", m)
+        .explains(m.simple ? "\(m.padName(i)): \(f.help)" : i == 6 ? "Isolate FX (\(ISO_MODES[m.isoMode])): \(m.holdPads ? "hold it" : "tap to switch on"), then turn K5, K6, K7 to work the low, mid and high. \(m.holdPads ? "Let go to stop." : "Tap again to switch off.")" : i == 4 || i == 5 ? "\(m.padName(i)): \(f.help) \(m.holdPads ? "Hold to play, let go to stop." : "Tap to switch on, tap again to switch off.") K1 sets how strong." : "\(m.padName(i)): \(f.help)", m)
     }
 }
 
@@ -1372,7 +1375,7 @@ struct LPD8Card: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("LPD8").font(.system(size: 22, weight: .heavy)).tracking(2).foregroundStyle(.white)
-                    HelpDot("This is your LPD8, with what each pad and knob does in ROLLBOX. Pads 5 to 7 switch an effect on and off. Pad 8 is the Release lever: hold it. Pads 1 to 4 are drum rolls: hold them. Click ⌄ on a pad to pick its effect.")
+                    HelpDot("This is your LPD8, with what each pad and knob does in ROLLBOX. Pads 5 to 7 switch an effect on and off (or play while held, if you pick Hold in Settings). Pad 8 is the Release lever: hold it. Pads 1 to 4 are drum rolls: hold them. Click ⌄ on a pad to pick its effect.")
                 }
                 Text("ROLLBOX map").font(.system(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(FAINT).padding(.bottom, 12)
                 side("NOTE", "Keep this lit", true, "NOTE: the normal mode. Press the NOTE button on your LPD8 so it's lit, and the pads work as shown here.")
@@ -1638,7 +1641,9 @@ struct SettingsPage: View {
                         ModePicker()
                     }
                     note("Simple: the original ROLLBOX. LPD8: everything the RMX-1000 has, drawn as your controller.")
-                }.frame(height: 230)
+                    row("Effect pads") { seg(Binding(get: { m.holdPads ? 1 : 0 }, set: { m.holdPads = $0 == 1 }), ["Tap on, tap off", "Hold"]) }
+                    note("LPD8 mode, pads 5 to 7. Tap: press once for on, again for off. Hold: on only while you hold the pad.")
+                }.frame(height: 300)
                 Card("WAVEFORM", help: "The scrolling waveform at the top of Play while the test beat or a practice song plays.") {
                     row("Show") { Toggle("", isOn: $m.showWave).labelsHidden().toggleStyle(.switch) }
                     row("Color") { seg($m.waveColor, ["Your color", "Blue", "Orange", "White", "3-band"]) }
