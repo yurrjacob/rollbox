@@ -1078,7 +1078,7 @@ struct ModePicker: View {
                 .explains(md == .simple ? "Simple: the original ROLLBOX. Hold any pad to play its effect." : "LPD8: everything the RMX-1000 has, drawn as your controller.", m)
             }
         }
-        .padding(3).background(Capsule().fill(CARD2)).overlay(Capsule().stroke(LINE))
+        .padding(3).background(Capsule().fill(CARD2)).overlay(Capsule().stroke(LINE)).fixedSize()
     }
 }
 // scrolling waveform of the test beat or practice song, like rekordbox: the line in the middle is now
