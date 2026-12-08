@@ -788,7 +788,7 @@ struct TopBar: View {
                     Text("ROLLBOX").font(.system(size: 15, weight: .bold)).tracking(4).foregroundStyle(.white)
                     Text("by JKEN").font(.system(size: 10, weight: .semibold)).tracking(2).foregroundStyle(DIM)
                 }
-            }
+            }.fixedSize()
             HStack(spacing: 6) {
                 ForEach(Tab.allCases, id: \.self) { t in
                     Button { m.tab = t } label: {
