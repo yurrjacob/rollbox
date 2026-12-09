@@ -252,7 +252,8 @@ final class Model: ObservableObject {
         let ok: [Set<FX>] = [Set(FX.groups[0].1), Set(FX.groups[1].1), [.noise], Set(FX.groups[2].1)]
         slots = (0..<4).map { i in saved.count == 4 && ok[i].contains(saved[i]) ? saved[i] : rmxDefaults[i] }
         let savedRolls = ((d.array(forKey: "rolls") as? [Int]) ?? []).compactMap { FX(rawValue: $0) }
-        rolls = savedRolls.count == 4 ? savedRolls.map { $0 == .r32 ? .r16 : $0 } : [.r2, .r4, .r8, .r16]
+        let fresh = d.bool(forKey: "rolls-v2") == false; d.set(true, forKey: "rolls-v2") // one time: everyone moves to the new 1/4 to 1/32 pads
+        rolls = savedRolls.count == 4 && !fresh ? savedRolls : [.r4, .r8, .r16, .r32]
         midiMap = ((d.dictionary(forKey: "midimap") as? [String: Int]) ?? [:]).filter { $0.key.contains(":") } // drop the old format
         setups = (d.data(forKey: "setups").flatMap { try? JSONDecoder().decode([Setup].self, from: $0) }) ?? []
         setupName = d.string(forKey: "setup") ?? "Main"
@@ -1265,8 +1266,8 @@ struct ControlsStrip: View {
 struct RollGlyph: View {
     let fx: FX
     var body: some View {
-        let n = [FX.r1: 1, .r2: 2, .r4: 4, .r8: 8, .r16: 16, .r32: 16][fx] ?? 4
-        HStack(spacing: n > 8 ? 1.5 : 3) { ForEach(0..<n, id: \.self) { _ in Capsule().frame(width: n > 8 ? 2 : 3, height: 16) } }.frame(height: 18)
+        let n = [FX.r1: 1, .r2: 2, .r4: 4, .r8: 8, .r16: 16, .r32: 32][fx] ?? 4
+        HStack(spacing: n > 16 ? 1 : n > 8 ? 1.5 : 3) { ForEach(0..<n, id: \.self) { _ in Capsule().frame(width: n > 16 ? 1 : n > 8 ? 2 : 3, height: 16) } }.frame(height: 18)
     }
 }
 // little drawings of each drum: kick (bass drum from the front), snare (with sticks), clap, hi-hat (two cymbals on a stand)

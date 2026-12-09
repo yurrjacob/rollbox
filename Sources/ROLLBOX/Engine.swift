@@ -226,7 +226,7 @@ enum FX: Int, CaseIterable {
     var rollBeats: Double? {
         switch self { case .r1: return 4; case .r2: return 2; case .r4: return 1; case .r8: return 0.5; case .r16: return 0.25; case .r32: return 0.125; default: return nil }
     }
-    static let rollChoices: [FX] = [.r1, .r2, .r4, .r8, .r16]
+    static let rollChoices: [FX] = [.r1, .r2, .r4, .r8, .r16, .r32]
     var stutterBeats: Double? { switch self { case .stut2: return 0.5; case .stut4: return 0.25; case .stut8: return 0.125; case .stut16: return 0.0625; default: return nil } }
     var ownSlot: Int? { switch self { case .own1: return 0; case .own2: return 1; case .own3: return 2; case .own4: return 3; default: return nil } }
     static let own: [FX] = [.own1, .own2, .own3, .own4]

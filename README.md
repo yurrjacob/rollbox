@@ -24,7 +24,7 @@ After that, ROLLBOX updates itself: when a new version is out, a bar appears at 
 
 ROLLBOX listens to rekordbox directly (no BlackHole or extra drivers), adds the effects, and plays the result out of the same controller. Headphone cue passes straight through.
 
-- **Drum rolls:** Kick, Snare, Clap or Hi-Hat, rolled at 1/1, 1/2, 1/4, 1/8 or 1/16, locked to the beat.
+- **Drum rolls:** Kick, Snare, Clap or Hi-Hat, rolled at 1/4, 1/8, 1/16 or 1/32 (1/1 and 1/2 too, if you want them), locked to the beat.
 - **Build Up:** BPF Echo, Echo, Noise, Spiral Up, Reverb Up
 - **Break Down:** HPF Echo, LPF Echo, Crush Echo, Spiral Down, Reverb Down
 - **Release:** Back Spin, Release Echo, Vinyl Brake
