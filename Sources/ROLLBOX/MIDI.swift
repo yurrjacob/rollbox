@@ -1,13 +1,21 @@
 import Foundation
 import CoreMIDI
 
-// Which kind of controller a message came from. Keeps LPD8 and FLX4 mappings apart.
+// Which kind of controller a message came from. Keeps LPD8 and Pioneer (FLX4, REV5...) mappings apart.
 enum Device: String { case lpd, ddj, other
     static func of(_ name: String) -> Device {
         let n = name.lowercased()
         return n.contains("lpd") ? .lpd : (n.contains("ddj") || n.contains("xdj") || n.contains("flx")) ? .ddj : .other
     }
-    var label: String { self == .lpd ? "LPD8" : self == .ddj ? "FLX4" : "MIDI" }
+    // short model name from a MIDI or audio device name: "PIONEER DDJ-REV5" -> "REV5", "DDJ-FLX4" -> "FLX4"
+    static func model(_ name: String) -> String {
+        let u = name.uppercased()
+        if let r = u.range(of: "(DDJ|XDJ)-[A-Z0-9-]+", options: .regularExpression) { return String(u[r].split(separator: "-").dropFirst().joined(separator: "-")) }
+        if let r = u.range(of: "(FLX|REV)[0-9]+", options: .regularExpression) { return String(u[r]) }
+        return "DDJ"
+    }
+    static var ddjName = "DDJ" // the Pioneer controller that is plugged in, set when MIDI devices change
+    var label: String { self == .lpd ? "LPD8" : self == .ddj ? Device.ddjName : "MIDI" }
 }
 
 // Listens to every MIDI input and can light the LPD8's pads. Callbacks arrive on the CoreMIDI thread.
@@ -47,6 +55,7 @@ final class MIDIIn {
             MIDIPortConnectSource(port, src, UnsafeMutableRawPointer(bitPattern: i + 1))
             names.append(n)
         }
+        if let d = names.first(where: { Device.of($0) == .ddj }) { Device.ddjName = Device.model(d) }
         onDevices?(names)
     }
 

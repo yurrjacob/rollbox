@@ -4,7 +4,7 @@
 
 <h1 align="center">ROLLBOX</h1>
 <p align="center"><b>by JKEN</b></p>
-<p align="center">RMX-1000 style drum rolls and effects for rekordbox, played from an Akai LPD8. macOS 14.2 or newer.</p>
+<p align="center">RMX-1000 style drum rolls and effects for rekordbox or Serato, played from an Akai LPD8 or a Pioneer controller (FLX4, REV5). macOS 14.2 or newer.</p>
 
 <p align="center"><a href="https://github.com/yurrjacob/rollbox/releases/latest"><b>Download the latest version</b></a></p>
 
@@ -22,13 +22,13 @@ After that, ROLLBOX updates itself: when a new version is out, a bar appears at 
 
 ## What it does
 
-ROLLBOX listens to rekordbox directly (no BlackHole or extra drivers), adds the effects, and plays the result out of the same controller. Headphone cue passes straight through.
+ROLLBOX listens to rekordbox or Serato directly (no BlackHole or extra drivers), adds the effects, and plays the result out of the same controller. Headphone cue passes straight through.
 
 - **Drum rolls:** Kick, Snare, Clap or Hi-Hat, rolled at 1/4, 1/8, 1/16 or 1/32 (1/1 and 1/2 too, if you want them), locked to the beat.
 - **Build Up:** BPF Echo, Echo, Noise, Spiral Up, Reverb Up
 - **Break Down:** HPF Echo, LPF Echo, Crush Echo, Spiral Down, Reverb Down
 - **Release:** Back Spin, Release Echo, Vinyl Brake
-- **Sync:** follows rekordbox's beat grid exactly through Ableton Link, or finds the beat by listening.
+- **Sync:** follows rekordbox or Serato's beat grid exactly through Ableton Link, or finds the beat by listening.
 - **Record** your set with the effects, test beats, MIDI mapping for any controller, and a color picker.
 
 ## LPD8 layout

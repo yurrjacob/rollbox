@@ -3,13 +3,14 @@ import CoreAudio
 import AudioToolbox
 import AppKit
 
-// Captures rekordbox's own sound with a Core Audio process tap (macOS 14.2+), mutes rekordbox's direct
+// Captures the DJ app's own sound (rekordbox or Serato) with a Core Audio process tap (macOS 14.2+), mutes rekordbox's direct
 // output on that device, runs it through the engine, and plays it back out of the same device.
 // No virtual driver needed. Channels 1/2 (master) are processed, any other channels on that
-// stream (the FLX4's headphone cue on 3/4) pass straight through.
+// stream (the controller's headphone cue on 3/4) pass straight through.
 final class AudioIO {
     enum State: Equatable { case waiting(String), running(device: String), failed(String) }
-    private(set) var state: State = .waiting("Open rekordbox")
+    private(set) var state: State = .waiting("Open rekordbox or Serato")
+    private(set) var appName = "rekordbox" // the DJ app being listened to
     private(set) var engine: Engine?
     var onEngine: ((Engine) -> Void)?
 
@@ -24,11 +25,15 @@ final class AudioIO {
     private let clickBuf = UnsafeMutablePointer<Float>.allocate(capacity: 8192)
     private var skipInputBuffers = 0
 
-    // Call every couple of seconds: attaches when rekordbox starts playing audio, re-attaches if it changes device.
+    // Call every couple of seconds: attaches when rekordbox or Serato starts playing audio, re-attaches if it changes device.
+    // If both are open, the one that is playing wins (rekordbox first if both are).
     func poll() {
-        let procs = rekordboxProcesses()
-        if procs.isEmpty { if case .running = state { stop() }; state = .waiting("Open rekordbox"); return }
-        guard let dev = outputDevice(of: procs) else { state = .waiting("Play a track in rekordbox"); return }
+        let apps = djApps()
+        if apps.isEmpty { if case .running = state { stop() }; state = .waiting("Open rekordbox or Serato"); return }
+        guard let pick = apps.lazy.compactMap({ a in self.outputDevice(of: a.procs).map { (a.name, a.procs, $0) } }).first
+        else { state = .waiting("Play a track in \(apps[0].name)"); return }
+        let (app, procs, dev) = pick
+        appName = app
         if case .running = state, procs == watched, dev.id == currentDevice { return }
         stop()
         do { try start(procs: procs, device: dev); watched = procs } catch { state = .failed("\(error)") }
@@ -92,7 +97,7 @@ final class AudioIO {
             if i < tapFrames, let t = tapBuf { scratchL[i] = t[i * tch]; scratchR[i] = tch > 1 ? t[i * tch + 1] : t[i * tch] }
             else { scratchL[i] = 0; scratchR[i] = 0 }
         }
-        let phones = och >= 4 // the FLX4 has headphones on 3/4: the click goes there only
+        let phones = och >= 4 // Pioneer controllers (FLX4, REV5) have headphones on 3/4: the click goes there only
         eng.process(inL: scratchL, inR: scratchR, outL: outL, outR: outR, frames: frames, hostMicros: hostTime > 0 ? LinkClock.micros(hostTime: hostTime) : nil, clickOut: phones ? clickBuf : nil)
         for i in 0..<frames {
             outBuf[i * och] = outL[i]
@@ -107,17 +112,19 @@ final class AudioIO {
         if aggID != kAudioObjectUnknown { AudioHardwareDestroyAggregateDevice(aggID); aggID = AudioObjectID(kAudioObjectUnknown) }
         if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID); tapID = AudioObjectID(kAudioObjectUnknown) }
         watched = []; currentDevice = AudioObjectID(kAudioObjectUnknown); engine = nil
-        state = .waiting("Open rekordbox")
+        state = .waiting("Open rekordbox or Serato")
     }
 
     // MARK: Core Audio lookups
-    private func rekordboxProcesses() -> [AudioObjectID] {
+    private func djApps() -> [(name: String, procs: [AudioObjectID])] {
         let list: [AudioObjectID] = (try? getArray(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)) ?? []
-        return list.filter { p in
+        let ids = list.map { p -> (AudioObjectID, String) in
             let bid: CFString? = try? get(p, kAudioProcessPropertyBundleID)
-            let s = (bid as String?)?.lowercased() ?? ""
-            return s.contains("rekordbox") || s.contains("pioneerdj")
-        }.sorted()
+            return (p, (bid as String?)?.lowercased() ?? "")
+        }
+        let rb = ids.filter { $0.1.contains("rekordbox") || $0.1.contains("pioneerdj") }.map { $0.0 }.sorted()
+        let se = ids.filter { $0.1.contains("serato") }.map { $0.0 }.sorted()
+        return [("rekordbox", rb), ("Serato", se)].filter { !$0.1.isEmpty }
     }
     private func outputDevice(of procs: [AudioObjectID]) -> (id: AudioObjectID, uid: String, name: String)? {
         var ids: [AudioObjectID] = []

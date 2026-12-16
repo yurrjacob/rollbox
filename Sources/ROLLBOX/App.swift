@@ -184,7 +184,8 @@ final class Model: ObservableObject {
     @Published var practiceName: String? = nil
     private var practiceLoop: [Float]? = nil
     private var practiceBpm = 120.0
-    @Published var audioText = "Open rekordbox"
+    @Published var audioText = "Open rekordbox or Serato"
+    @Published var djApp = "rekordbox" // rekordbox or Serato, whichever ROLLBOX is listening to
     @Published var audioOK = false
     @Published var audioSilent = false
     @Published var midiDevices: [String] = []
@@ -237,7 +238,7 @@ final class Model: ObservableObject {
 
     // stay fully awake while another app (rekordbox) is in front: no App Nap, so LPD8 presses are never delayed
     private let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical, .idleSystemSleepDisabled],
-                                                              reason: "Live audio effects for rekordbox")
+                                                              reason: "Live audio effects for rekordbox and Serato")
     init() {
         let d = UserDefaults.standard
         let startMode = Model.savedMode
@@ -315,7 +316,7 @@ final class Model: ObservableObject {
         switch io.state {
         case .running(let dev):
             if idleOn { demo.stop(); idleOn = false }
-            audioOK = true; audioText = "rekordbox → \(dev)"
+            djApp = io.appName; audioOK = true; audioText = "\(io.appName) → \(dev)"
         case .waiting(let s), .failed(let s):
             if !idleOn, let e = try? demo.start(nil) { attach(e); idleOn = true }
             audioOK = false; audioText = s + " (pads play on your Mac)"
@@ -826,7 +827,7 @@ struct TopBar: View {
                 .foregroundStyle(on ? .white : DIM).padding(.horizontal, 12).frame(height: 36)
                 .background(Capsule().fill(CARD2)).overlay(Capsule().stroke(conn ? OK.opacity(0.6) : LINE))
             }.buttonStyle(.plain)
-            .explains(!m.useLink ? "LINK is off: ROLLBOX finds the beat by listening. Click to sync to rekordbox's beat grid with Ableton Link." : m.linkPeers > 0 ? "LINK: connected to rekordbox. Rolls follow rekordbox's beat grid exactly. Click to turn off." : "LINK is on, waiting for rekordbox. In rekordbox, click LINK at the top, then LINK on each deck you play. Click here to turn off.", m)
+            .explains(!m.useLink ? "LINK is off: ROLLBOX finds the beat by listening. Click to sync to \(m.djApp)'s beat grid with Ableton Link." : m.linkPeers > 0 ? "LINK: connected to \(m.djApp). Rolls follow its beat grid exactly. Click to turn off." : "LINK is on, waiting for rekordbox or Serato. In either app, click LINK at the top left, then LINK on each deck you play. Click here to turn off.", m)
             Button { m.uiLocked.toggle() } label: {
                 Image(systemName: m.uiLocked ? "lock.fill" : "lock.open").font(.system(size: 13, weight: .semibold)).foregroundStyle(m.uiLocked ? m.accent : DIM)
                     .frame(width: 36, height: 36).background(Circle().fill(CARD2)).overlay(Circle().stroke(LINE))
@@ -935,7 +936,7 @@ struct PlayPage: View {
 struct TempoCard: View {
     @EnvironmentObject var m: Model
     var body: some View {
-        Card("TEMPO", help: "With Link on (Settings), ROLLBOX uses rekordbox's own beat grid, so rolls land exactly on the beats you see in rekordbox. Otherwise it listens to rekordbox and finds the BPM by itself. LOCKED means it is sure, and your rolls will land on the beat. If the number is wrong: click it and type the right BPM, TAP along to the beat, or press ÷2 or ×2. AUTO goes back to automatic.") {
+        Card("TEMPO", help: "With Link on (Settings), ROLLBOX uses your DJ app's own beat grid, so rolls land exactly on the beats you see in rekordbox or Serato. Otherwise it listens to the music and finds the BPM by itself. LOCKED means it is sure, and your rolls will land on the beat. If the number is wrong: click it and type the right BPM, TAP along to the beat, or press ÷2 or ×2. AUTO goes back to automatic.") {
             HStack(alignment: .center, spacing: 18) {
                 BpmField(text: m.bpmText, size: 48, width: 140) { m.setBpm($0) }
                     .explains("Click the BPM to type it in yourself (60 to 200). Press AUTO to go back to finding it automatically.", m)
@@ -991,16 +992,16 @@ struct ConnectionsCard: View {
     @EnvironmentObject var m: Model
     var body: some View {
         let lpd = m.midiDevices.first { Device.of($0) == .lpd }
-        Card("CONNECTIONS", help: "Green means it's working. Without rekordbox the pads still play through your Mac's speakers, at 120 BPM or whatever BPM you type in. No controller? Click the pads or use the keyboard. Test beat plays a built-in loop so you can try the effects too.") {
+        Card("CONNECTIONS", help: "Green means it's working. Without rekordbox or Serato the pads still play through your Mac's speakers, at 120 BPM or whatever BPM you type in. No controller? Click the pads or use the keyboard. Test beat plays a built-in loop so you can try the effects too.") {
             VStack(alignment: .leading, spacing: 10) {
                 Status(ok: !m.midiDevices.isEmpty, text: lpd != nil ? "LPD8 connected" : m.midiDevices.first ?? "No controller (mouse and keys work)")
                 HStack(spacing: 8) {
-                    Status(ok: m.audioOK && !m.audioSilent, text: m.audioSilent ? "No sound from rekordbox" : m.audioText)
+                    Status(ok: m.audioOK && !m.audioSilent, text: m.audioSilent ? "No sound from \(m.djApp)" : m.audioText)
                     if m.audioSilent { Button("Fix") { NSWorkspace.shared.open(PERMISSION_URL) }.buttonStyle(.link).font(.system(size: 13)) }
                 }
                 HStack(spacing: 6) {
                     Pill(m.demoOn ? "■  Stop" : "▶  Test beat", fill: m.demoOn ? m.accent.opacity(0.35) : nil, height: 32) { m.toggleDemo() }
-                        .explains("Plays a built-in beat through your Mac's speakers so you can try every pad and knob without rekordbox.", m)
+                        .explains("Plays a built-in beat through your Mac's speakers so you can try every pad and knob without a DJ app.", m)
                     Menu {
                         ForEach(BeatStyle.allCases, id: \.self) { st in Button("\(st.rawValue)  (\(Int(st.bpm)) BPM)") { m.setDemoStyle(st) } }
                         Divider()
@@ -1025,7 +1026,7 @@ struct ConnectionsCard: View {
                             .foregroundStyle(m.metro ? (Color(hex: m.accentHex).isLight ? Color.black : Color.white) : DIM)
                             .padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(m.metro ? m.accent : CARD2)).overlay(Capsule().stroke(LINE))
                     }.buttonStyle(.plain)
-                    .explains("Metronome: a woodblock click on every beat (higher on beat 1), over the test beat or your track. With the FLX4 it plays only in your headphones.", m)
+                    .explains("Metronome: a woodblock click on every beat (higher on beat 1), over the test beat or your track. With a Pioneer controller (FLX4, REV5) it plays only in your headphones.", m)
                     if m.metro { Slider(value: $m.metroVol, in: 0.05...1).controlSize(.small).frame(width: 110).explains("Metronome volume.", m) }
                 }
             }
@@ -1171,7 +1172,7 @@ struct QuickBar: View {
             // test beat
             HStack(spacing: 8) {
                 Pill(m.demoOn ? "■  Stop" : "▶  Test beat", fill: m.demoOn ? m.accent.opacity(0.35) : nil, height: 34) { m.toggleDemo() }
-                    .explains("Plays a beat on your Mac so you can try everything without rekordbox.", m)
+                    .explains("Plays a beat on your Mac so you can try everything without a DJ app.", m)
                 Menu {
                     ForEach(BeatStyle.allCases, id: \.self) { st in Button("\(st.rawValue)  (\(Int(st.bpm)) BPM)") { m.setDemoStyle(st) } }
                     Divider()
@@ -1185,8 +1186,8 @@ struct QuickBar: View {
                         .foregroundStyle(m.metro ? (Color(hex: m.accentHex).isLight ? Color.black : Color.white) : DIM)
                         .frame(width: 34, height: 34).background(Circle().fill(m.metro ? m.accent : CARD2)).overlay(Circle().stroke(LINE))
                 }.buttonStyle(.plain)
-                .explains("Metronome: a click on every beat. With the FLX4 it plays only in your headphones.", m)
-                HelpDot("TEST BEAT: plays a beat on your Mac so you can practise without rekordbox. Pick a style, or your own song. The metronome button clicks on every beat.")
+                .explains("Metronome: a click on every beat. With a Pioneer controller (FLX4, REV5) it plays only in your headphones.", m)
+                HelpDot("TEST BEAT: plays a beat on your Mac so you can practise without a DJ app. Pick a style, or your own song. The metronome button clicks on every beat.")
             }.padding(.horizontal, 22)
             Spacer(minLength: 0)
         }
@@ -1218,8 +1219,8 @@ struct ControlsStrip: View {
                 Pill("DELETE", height: 28) { m.deleteOverdub() }.explains("DELETE: clears the overdub loop.", m)
             }
             sep
-            group("FX ON", "What the effects apply to: the SONG from rekordbox, ROLLBOX's DRUMS, or both.") {
-                Chip("SONG", $m.fxSong).explains("SONG: the effects (pads 5 to 8) change the music coming from rekordbox.", m)
+            group("FX ON", "What the effects apply to: the SONG from your DJ app, ROLLBOX's DRUMS, or both.") {
+                Chip("SONG", $m.fxSong).explains("SONG: the effects (pads 5 to 8) change the music coming from rekordbox or Serato.", m)
                 Chip("DRUMS", $m.fxDrums).explains("DRUMS: the effects also change ROLLBOX's drum rolls.", m)
             }
             sep
@@ -1485,7 +1486,7 @@ struct HintBar: View {
             if !m.recNote.isEmpty { Text(m.recNote).foregroundStyle(DIM) }
             if !m.simple {
             Status(ok: !m.midiDevices.isEmpty, text: m.midiDevices.contains { Device.of($0) == .lpd } ? "LPD8" : m.midiDevices.isEmpty ? "No controller" : "Controller")
-            Status(ok: m.audioOK && !m.audioSilent, text: m.audioSilent ? "No sound from rekordbox" : "rekordbox")
+            Status(ok: m.audioOK && !m.audioSilent, text: m.audioSilent ? "No sound from \(m.djApp)" : m.djApp)
             if m.audioSilent { Button("Fix") { NSWorkspace.shared.open(PERMISSION_URL) }.buttonStyle(.link) }
             }
         }
@@ -1591,7 +1592,7 @@ struct MappingPage: View {
                     Text(m.midiDevices.isEmpty ? "No MIDI controller plugged in. The mouse and keyboard still work, and Test beat on the Play page lets you hear everything." : "Connected: " + m.midiDevices.joined(separator: ", "))
                         .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
                     if m.flxPads {
-                        Text("To play ROLLBOX from the FLX4's pads: in rekordbox, put a deck's pads in SAMPLER mode with empty slots. Then click a Controller box on the left and hit the FLX4 pad.")
+                        Text("To play ROLLBOX from the \(Device.model(m.midiDevices.first { Device.of($0) == .ddj } ?? "")) pads: in rekordbox or Serato, put a deck's pads in SAMPLER mode with empty slots. Then click a Controller box on the left and hit the pad.")
                             .font(.system(size: 13)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
                             .padding(14).background(RoundedRectangle(cornerRadius: 12).fill(m.accent.opacity(0.15)))
                     }
@@ -1683,7 +1684,7 @@ struct SettingsPage: View {
                 row("Volume") { Slider(value: $m.volume, in: 0...1.5) }
                 note("Overall level of everything ROLLBOX plays.")
                 row("Metronome") { HStack { Toggle("", isOn: $m.metro).labelsHidden().toggleStyle(.switch); Slider(value: $m.metroVol, in: 0.05...1) } }
-                note("Clicks on every beat, higher on beat 1. With the FLX4 it plays only in your headphones. With the test beat or no music it plays on your Mac.")
+                note("Clicks on every beat, higher on beat 1. With a Pioneer controller (FLX4, REV5) it plays only in your headphones. With the test beat or no music it plays on your Mac.")
                 row("Drum timing") {
                     HStack(spacing: 10) {
                         Pill("◀ Earlier", height: 32) { m.timing = max(-40, m.timing - 5) }
@@ -1695,11 +1696,11 @@ struct SettingsPage: View {
                 }
                 note("Leave this alone unless the drum rolls sound slightly off. Play Test beat or a track, hold a roll: if the drums come in just after the kick, press Earlier. If they come in just before it, press Later.")
                 row("Sync") {
-                    Toggle(isOn: $m.useLink) { Text("Sync to rekordbox's beat grid (Ableton Link)").foregroundStyle(.white) }.toggleStyle(.switch)
+                    Toggle(isOn: $m.useLink) { Text("Sync to rekordbox or Serato's beat grid (Ableton Link)").foregroundStyle(.white) }.toggleStyle(.switch)
                 }
-                note(m.useLink ? (m.linkPeers > 0 ? "Connected. Rolls follow rekordbox's grid exactly." : "Waiting for rekordbox. In rekordbox, click LINK at the top of the screen, then LINK on each deck you play.") : "Off: ROLLBOX finds the beat by listening to the music.")
+                note(m.useLink ? (m.linkPeers > 0 ? "Connected to \(m.djApp). Rolls follow its grid exactly." : "Waiting for rekordbox or Serato. In either app, click LINK at the top left of the screen, then LINK on each deck you play. In Serato, SYNC and Snap to Beatgrid must be on in Setup > DJ Preferences.") : "Off: ROLLBOX finds the beat by listening to the music.")
                 row("Audio access") { Pill("Open permission settings", height: 32) { NSWorkspace.shared.open(PERMISSION_URL) } }
-                note("If ROLLBOX can't hear rekordbox, switch ROLLBOX on under Screen & System Audio Recording.")
+                note("If ROLLBOX can't hear rekordbox or Serato, switch ROLLBOX on under Screen & System Audio Recording.")
             }
         }
     }
